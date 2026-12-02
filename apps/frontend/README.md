@@ -28,16 +28,18 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 
 ### Migraciones
 
-Aplicar las migraciones existentes y la nueva migración del panel:
+Aplicar las migraciones en orden de nombre de archivo:
 
 ```text
 supabase/migrations/0001_init.sql
 supabase/migrations/20261109000000_access_webhook_commands.sql
 supabase/migrations/20261109000100_device_sync.sql
 supabase/migrations/20261109000200_panel.sql
+supabase/migrations/20261120042818_auto_advance_occupied_fingerprint_slots.sql
+supabase/migrations/20261202022118_reject_duplicate_rfid_before_fingerprint.sql
 ```
 
-La última migración:
+La migración `20261109000200_panel.sql`:
 
 - agrega índices para dashboard, eventos y asistencia;
 - publica `device_commands` en `supabase_realtime`;

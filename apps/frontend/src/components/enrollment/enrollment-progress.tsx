@@ -79,13 +79,14 @@ const steps = [
 
 const stepIndexByPaso: Record<string, number> = {
   PENDIENTE: 0,
-  TARJETA_LEIDA: 2,
+  TARJETA_LEIDA: 1,
   HUELLA_1_OK: 3,
   DEDO_RETIRADO: 4,
   HUELLA_2_OK: 5,
   MODELO_CREADO: 5,
   HUELLA_GUARDADA: 6,
   COMPLETADO: 6,
+  TARJETA_YA_REGISTRADA: 1,
 };
 
 function isActive(estado: CommandEstado) {
@@ -393,7 +394,9 @@ export function EnrollmentProgress({
               <XCircle className="h-4 w-4" />
               <AlertTitle>No se pudo completar el registro</AlertTitle>
               <AlertDescription>
-                {failureDetail ??
+                {command.paso === 'TARJETA_YA_REGISTRADA'
+                  ? 'Esta tarjeta ya está registrada en el dispositivo. Acercá otra tarjeta para continuar.'
+                  : failureDetail ??
                   'El dispositivo informó un fallo. Revisá el sensor y volvé a intentarlo.'}
                 {command.paso && (
                   <span className="mt-1 block font-mono text-[10px] opacity-70">
@@ -477,12 +480,16 @@ export function EnrollmentProgress({
                             : 'text-muted-foreground',
                       )}
                     >
-                      {index === 0 && active && command.estado === 'EN_CURSO'
+                      {command.paso === 'TARJETA_LEIDA' && isRunning
+                        ? 'Verificando UID de la tarjeta'
+                        : index === 0 && active && command.estado === 'EN_CURSO'
                         ? 'Comando enviado; esperando tarjeta RFID'
                         : step.title}
                     </p>
                     <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                      {index === 0 && active && command.estado === 'EN_CURSO'
+                      {command.paso === 'TARJETA_LEIDA' && isRunning
+                        ? 'El servidor comprueba si ya está registrada antes de pedir la huella.'
+                        : index === 0 && active && command.estado === 'EN_CURSO'
                         ? 'El servidor marcó el comando en curso. Retirá cualquier tarjeta apoyada y acercá la que vas a registrar; el paso avanzará cuando el lector reporte su UID.'
                         : step.description}
                     </p>

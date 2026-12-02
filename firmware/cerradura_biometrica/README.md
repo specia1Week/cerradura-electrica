@@ -237,6 +237,7 @@ tarjeta de enrolamiento.
 Secuencia implementada:
 
 ```text
+leer UID RFID y validar contra el backend
 getImage()
 image2Tz(1)
 getImage()  (esperando NOFINGER)
@@ -244,6 +245,11 @@ image2Tz(2)
 createModel()
 storeModel(slot)
 ```
+
+El ESP32 espera la respuesta del backend después de `TARJETA_LEIDA`; si el UID
+ya está registrado, el comando termina como `FALLIDO / TARJETA_YA_REGISTRADA`
+sin pedir una huella. Si la red falla, reintenta el reporte y no avanza hasta
+recibir confirmación.
 
 Pasos reportados: `TARJETA_LEIDA`, `HUELLA_1_OK`, `DEDO_RETIRADO`,
 `HUELLA_2_OK`, `MODELO_CREADO`, `HUELLA_GUARDADA` y el estado final
@@ -254,10 +260,11 @@ Antes de capturar, se comprueba que el slot no tenga ya una plantilla local
 `SLOT_OCUPADO_LOCAL`. También se respeta `expires_at`; si vence, se reporta
 `EXPIRADO`.
 
-Si el backend responde `409 rfid_uid_ya_registrado` o
-`409 fingerprint_slot_ya_registrado` al completar, el firmware elimina la
-plantilla local recién guardada y convierte el reporte a `FALLIDO` con
-`CONFLICTO_CREDENCIAL`. Así no queda una huella local sin credencial en la DB.
+La RPC comprueba `rfid_uid_ya_registrado` al recibir `TARJETA_LEIDA`; la
+restricción única vuelve a proteger el INSERT final ante enrolamientos
+concurrentes. Si el backend responde `409 fingerprint_slot_ya_registrado` al
+completar, el firmware elimina la plantilla local recién guardada y convierte
+el reporte a `FALLIDO` con `CONFLICTO_CREDENCIAL`.
 
 ### `DELETE_HUELLA`
 

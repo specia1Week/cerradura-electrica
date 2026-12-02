@@ -109,6 +109,7 @@ enum EstadoComando : uint8_t {
   CMD_NINGUNO = 0,
   CMD_RETIRAR_TARJETA_PREVIA,
   CMD_ESPERA_TARJETA,
+  CMD_VERIFICAR_TARJETA,
   CMD_HUELLA_1,
   CMD_RETIRAR_DEDO,
   CMD_HUELLA_2,
@@ -140,6 +141,7 @@ struct ComandoRemoto {
   String uid;
   unsigned long ultimoPoll = 0;
   bool slotVerificado = false;
+  bool uidValidado = false;
 };
 
 struct ReporteComando {
@@ -1585,11 +1587,14 @@ void manejarConflictoSync(const String& error) {
 
   if (error == "rfid_uid_ya_registrado" ||
       error == "fingerprint_slot_ya_registrado") {
-    // El servidor rechazó la creación de credenciales. La huella ya se
-    // almacenó localmente; se elimina para no dejar datos huérfanos.
+    bool uidDuplicado = error == "rfid_uid_ya_registrado";
+    // Si el conflicto ocurre al finalizar, elimina la plantilla recién
+    // almacenada. Durante la validación temprana todavía no hay plantilla.
     borrarPlantillaLocalReportada();
     reporteComando.estado = "FALLIDO";
-    reporteComando.paso = "CONFLICTO_CREDENCIAL";
+    reporteComando.paso = uidDuplicado && comando.estado == CMD_VERIFICAR_TARJETA
+        ? "TARJETA_YA_REGISTRADA"
+        : "CONFLICTO_CREDENCIAL";
     reporteComando.motivo = error;
     Serial.printf("[SYNC] Reporte convertido a FALLIDO: %s\n", error.c_str());
     return;
@@ -1665,6 +1670,7 @@ void iniciarComandoPendiente() {
   comando.uid = "";
   comando.ultimoPoll = 0;
   comando.slotVerificado = false;
+  comando.uidValidado = false;
 
   consultaPendiente = false;
   estadoAcceso = ST_REPOSO;
@@ -1760,11 +1766,35 @@ void loopComando() {
         requiereRetiroTarjeta = true;
         tarjetaAusenteDesde = 0;
         prepararReporte("EN_CURSO", "TARJETA_LEIDA", "");
+        comando.estado = CMD_VERIFICAR_TARJETA;
+        comando.ultimoPoll = 0;
+        Serial.printf("[CMD] Tarjeta leida: %s. Verificando UID antes de pedir huella.\n",
+                      uid.c_str());
         enviarHeartbeat();
+      }
+      break;
+    }
+
+    case CMD_VERIFICAR_TARJETA: {
+      if (reporteComando.valido && reporteComando.estado == "FALLIDO") {
+        finalizarComando("FALLIDO", "TARJETA_YA_REGISTRADA",
+                         "rfid_uid_ya_registrado");
+        return;
+      }
+
+      // Solo se continúa después de recibir HTTP 200 para TARJETA_LEIDA.
+      // Si hubo un fallo de red, el mismo reporte se reintenta en el próximo
+      // heartbeat; nunca se captura la huella sin validar primero el UID.
+      if (comando.uidValidado) {
         comando.estado = CMD_HUELLA_1;
         comando.ultimoPoll = 0;
-        Serial.printf("[CMD] Tarjeta leida: %s. Coloca el dedo (1/2).\n",
-                      uid.c_str());
+        Serial.println("[CMD] UID aceptado. Coloca el dedo (1/2).");
+        return;
+      }
+
+      if (millis() - comando.ultimoPoll >= MS_HEARTBEAT) {
+        comando.ultimoPoll = millis();
+        enviarHeartbeat();
       }
       break;
     }
@@ -1936,6 +1966,10 @@ void enviarHeartbeat() {
 
   if (r.codigo == 200) {
     if (llevabaReporte) {
+      if (comando.activo && comando.estado == CMD_VERIFICAR_TARJETA &&
+          reporteComando.paso == "TARJETA_LEIDA") {
+        comando.uidValidado = true;
+      }
       reporteComando.valido = false;
     }
 

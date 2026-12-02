@@ -72,7 +72,7 @@ misma transacción.
 |---|---|---|
 | 400 | `invalid_payload` | Tipos o campos obligatorios incorrectos |
 | 400 | `command_id_requerido` | Campos de comando sin `command_id` |
-| 400 | `rfid_uid_requerido` | `ENROLL_USUARIO` completado sin UID |
+| 400 | `rfid_uid_requerido` | Enrolamiento sin UID, al leer tarjeta o al completar |
 | 400 | `fingerprint_slot_requerido` | Comando completado sin slot |
 | 400 | `fingerprint_slot_mismatch` | Slot distinto al reservado por el comando |
 | 401 | `api_key_invalida` | API key incorrecta o dispositivo inactivo |
@@ -82,6 +82,12 @@ misma transacción.
 | 409 | `command_not_active` | Intento de reactivar un comando terminal |
 | 409 | `command_already_completed` | Intento de degradar un comando ya completado |
 | 500 | `database_error` | Error de base de datos |
+
+Al reportar `paso: "TARJETA_LEIDA"` en un `ENROLL_USUARIO`, la RPC verifica el
+UID antes de que el firmware pida la huella. Si ya existe, devuelve 409; el
+ESP32 reporta el comando como `FALLIDO / TARJETA_YA_REGISTRADA` y no avanza a
+capturar el dedo. La unicidad en la inserción final se mantiene como protección
+ante enrolamientos simultáneos.
 
 ## Despliegue
 
