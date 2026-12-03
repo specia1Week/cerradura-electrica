@@ -9,7 +9,7 @@
  *    RC522  : SDA/SS=5, SCK=18, MOSI=23, MISO=19, RST=21, 3.3V (¡NO 5V!)
  *    R307   : TXD->GPIO16 (RX2), RXD->GPIO17 (TX2), VCC=5V
  *    Relé   : IN=GPIO14 (activo en LOW)
- *    LED RGB: R=GPIO27, G=GPIO26, B=GPIO25 (cátodo común)
+ *    LED RGB: R=GPIO27, G=GPIO26, B=GPIO25 (ánodo común a 3.3V)
  *
  *  LIBRERÍAS (Arduino IDE):
  *    - MFRC522
@@ -464,9 +464,10 @@ void feedWatchdog() {
 void setLed(uint8_t r, uint8_t g, uint8_t b) {
   static uint8_t lr = 255, lg = 255, lb = 255;
   if (r == lr && g == lg && b == lb) return;
-  analogWrite(PIN_LED_R, r);
-  analogWrite(PIN_LED_G, g);
-  analogWrite(PIN_LED_B, b);
+  // Ánodo común: cada canal enciende con nivel bajo, por eso se invierte PWM.
+  analogWrite(PIN_LED_R, 255 - r);
+  analogWrite(PIN_LED_G, 255 - g);
+  analogWrite(PIN_LED_B, 255 - b);
   lr = r;
   lg = g;
   lb = b;
@@ -1588,6 +1589,20 @@ void manejarConflictoSync(const String& error) {
   if (error == "rfid_uid_ya_registrado" ||
       error == "fingerprint_slot_ya_registrado") {
     bool uidDuplicado = error == "rfid_uid_ya_registrado";
+    if (uidDuplicado && comando.estado == CMD_VERIFICAR_TARJETA) {
+      // La tarjeta duplicada no termina el enrolamiento: conserva el comando,
+      // publica el rechazo y espera que retiren esa tarjeta para leer otra.
+      reporteComando.estado = "EN_CURSO";
+      reporteComando.paso = "TARJETA_YA_REGISTRADA";
+      reporteComando.motivo = error;
+      comando.uidValidado = false;
+      comando.estado = CMD_RETIRAR_TARJETA_PREVIA;
+      comando.ultimoPoll = 0;
+      tarjetaAusenteDesde = 0;
+      Serial.println("[CMD] UID ya registrado. Retira la tarjeta y acerca otra.");
+      return;
+    }
+
     // Si el conflicto ocurre al finalizar, elimina la plantilla recién
     // almacenada. Durante la validación temprana todavía no hay plantilla.
     borrarPlantillaLocalReportada();
@@ -1777,8 +1792,8 @@ void loopComando() {
 
     case CMD_VERIFICAR_TARJETA: {
       if (reporteComando.valido && reporteComando.estado == "FALLIDO") {
-        finalizarComando("FALLIDO", "TARJETA_YA_REGISTRADA",
-                         "rfid_uid_ya_registrado");
+        finalizarComando("FALLIDO", "CONFLICTO_CREDENCIAL",
+                         reporteComando.motivo);
         return;
       }
 

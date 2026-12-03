@@ -85,9 +85,9 @@ misma transacción.
 
 Al reportar `paso: "TARJETA_LEIDA"` en un `ENROLL_USUARIO`, la RPC verifica el
 UID antes de que el firmware pida la huella. Si ya existe, devuelve 409; el
-ESP32 reporta el comando como `FALLIDO / TARJETA_YA_REGISTRADA` y no avanza a
-capturar el dedo. La unicidad en la inserción final se mantiene como protección
-ante enrolamientos simultáneos.
+ESP32 reporta `EN_CURSO / TARJETA_YA_REGISTRADA`, espera que se retire y pide
+otra tarjeta sin terminar el comando ni capturar el dedo. La unicidad en la
+inserción final se mantiene como protección ante enrolamientos simultáneos.
 
 ## Despliegue
 

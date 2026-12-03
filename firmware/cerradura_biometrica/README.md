@@ -63,9 +63,10 @@ el módulo no la incorpora.
 | R | GPIO27 |
 | G | GPIO26 |
 | B | GPIO25 |
-| Cátodo común | GND |
+| Ánodo común | 3.3 V |
 
-Usa resistencias limitadoras (por ejemplo 220–330 Ω por canal).
+Usa resistencias limitadoras (por ejemplo 220–330 Ω por canal). El firmware
+invierte el PWM para este tipo de LED: cada canal se enciende con nivel bajo.
 
 ---
 
@@ -247,11 +248,11 @@ storeModel(slot)
 ```
 
 El ESP32 espera la respuesta del backend después de `TARJETA_LEIDA`; si el UID
-ya está registrado, el comando termina como `FALLIDO / TARJETA_YA_REGISTRADA`
-sin pedir una huella. Si la red falla, reintenta el reporte y no avanza hasta
-recibir confirmación.
+ya está registrado, reporta `TARJETA_YA_REGISTRADA`, espera que se retire esa
+tarjeta y solicita otra sin terminar el comando ni pedir una huella. Si la red
+falla, reintenta el reporte y no avanza hasta recibir confirmación.
 
-Pasos reportados: `TARJETA_LEIDA`, `HUELLA_1_OK`, `DEDO_RETIRADO`,
+Pasos reportados: `TARJETA_LEIDA`, `TARJETA_YA_REGISTRADA`, `HUELLA_1_OK`, `DEDO_RETIRADO`,
 `HUELLA_2_OK`, `MODELO_CREADO`, `HUELLA_GUARDADA` y el estado final
 `COMPLETADO` o `FALLIDO` con motivo.
 

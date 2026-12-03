@@ -395,7 +395,7 @@ export function EnrollmentProgress({
               <AlertTitle>No se pudo completar el registro</AlertTitle>
               <AlertDescription>
                 {command.paso === 'TARJETA_YA_REGISTRADA'
-                  ? 'Esta tarjeta ya está registrada en el dispositivo. Acercá otra tarjeta para continuar.'
+                  ? 'Esta tarjeta ya está registrada. Iniciá un nuevo registro con otra tarjeta.'
                   : failureDetail ??
                   'El dispositivo informó un fallo. Revisá el sensor y volvé a intentarlo.'}
                 {command.paso && (
@@ -480,14 +480,18 @@ export function EnrollmentProgress({
                             : 'text-muted-foreground',
                       )}
                     >
-                      {command.paso === 'TARJETA_LEIDA' && isRunning
+                      {command.paso === 'TARJETA_YA_REGISTRADA' && isRunning
+                        ? 'Tarjeta ya registrada; acercá otra'
+                        : command.paso === 'TARJETA_LEIDA' && isRunning
                         ? 'Verificando UID de la tarjeta'
                         : index === 0 && active && command.estado === 'EN_CURSO'
                         ? 'Comando enviado; esperando tarjeta RFID'
                         : step.title}
                     </p>
                     <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                      {command.paso === 'TARJETA_LEIDA' && isRunning
+                      {command.paso === 'TARJETA_YA_REGISTRADA' && isRunning
+                        ? 'Retirá la tarjeta rechazada y acercá otra. El enrolamiento seguirá con una tarjeta libre.'
+                        : command.paso === 'TARJETA_LEIDA' && isRunning
                         ? 'El servidor comprueba si ya está registrada antes de pedir la huella.'
                         : index === 0 && active && command.estado === 'EN_CURSO'
                         ? 'El servidor marcó el comando en curso. Retirá cualquier tarjeta apoyada y acercá la que vas a registrar; el paso avanzará cuando el lector reporte su UID.'

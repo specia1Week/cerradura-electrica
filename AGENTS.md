@@ -1,96 +1,99 @@
-# AGENTS.md — Sistema de Control de Acceso Biométrico
+# AGENTS.md — Control de acceso biométrico (RFID + huella)
 
-## Contexto del proyecto
-Sistema de control de acceso y asistencia para universidad con doble factor:
-tarjeta RFID + huella dactilar. Validación biométrica LOCAL en el sensor R307.
-El backend solo autoriza y registra. NUNCA se almacenan huellas crudas, solo
-el fingerprint_template_id.
+## Qué es
+Sistema de acceso y asistencia para universidad con doble factor: tarjeta RFID
+(RC522) + huella (R307). La huella se valida **localmente en el R307**; al
+backend solo viaja el `fingerprint_template_id` (slot). Nunca se almacenan
+huellas crudas.
 
-## Stack (DEFINITIVO — no proponer alternativas)
-- DB: Supabase PostgreSQL (Producción)
-- Backend: Supabase Edge Functions (Deno + TypeScript)
-- Frontend: Next.js 15 + TypeScript + Tailwind + shadcn/ui + Recharts
-- Comunicación ESP32: HTTPS JSON con POST a Edge Function (sin MQTT)
-- Auth dispositivos: El ESP32 envía el API Key en texto plano por HTTPS. El backend calcula el hash SHA-256 y lo compara con la DB.
-- Auth panel: Supabase Auth (JWT)
+## Estado real del repo (leer antes de tocar nada)
+La aplicación real son tres piezas: `apps/frontend`, `supabase/` y `firmware/`.
+- `apps/backend` (NestJS), `apps/*/Dockerfile`, `README.md` de la raíz, `docs/`
+  y `.env.example` de la raíz son **remanentes de la "Fase 0"** (Docker/MQTT).
+  No son fuente de verdad, no se usan y no se deben "arreglar" ni tomar como guía.
+- No hay `package.json` raíz ni workspace: los comandos se ejecutan **dentro de
+  `apps/frontend`**.
+- `supabase/.temp/` es estado local del CLI: no versionar.
+- Stack prohibido (no proponer): Docker, MQTT/Mosquitto, Redis, NestJS, Prisma,
+  Render, Railway.
 
-## PROHIBIDO (fases descartadas por tiempo)
-No proponer ni generar: Docker, docker-compose, MQTT, Mosquitto, Redis,
-NestJS, Prisma, Render, Railway.
+## Comandos (Windows, desde `apps/frontend`)
+```powershell
+npm.cmd install
+npm.cmd run dev        # http://localhost:3000
+npm.cmd run lint       # eslint --max-warnings=0
+npm.cmd run typecheck
+npm.cmd run build
+```
+Verificación mínima antes de entregar: `typecheck` + `lint` + `build`.
+Funciones Edge: `deno check supabase/functions/<fn>/index.ts`. No hay
+`supabase/config.toml`: migraciones y funciones se aplican/despliegan a mano
+(dashboard o CLI) contra el proyecto; el repo no las ejecuta solo.
 
-## Estado Actual del Desarrollo (Fase Actual)
-- ✅ Base de datos creada en Supabase (tablas y relaciones listas).
-- ✅ Edge Function `access-webhook` aun en prueba (no responde 200 OK).
-- ✅ Configuración de Supabase: "Enforce JWT Verification" desactivado para esta función.
-- 🔄 ESP32: Código base de conexión WiFi probado. Integrando sensores RFID y R307.
-- ⏳ Frontend Next.js: Pendiente.
+## Arquitectura
+El panel (Next.js App Router) habla con Supabase Postgres con RLS. El ESP32 habla
+**solo** con dos Edge Functions por HTTPS; nunca usa `service_role` ni la DB.
 
-## Hardware ESP32-WROOM-32 (pinout fijo)
-- RC522 (SPI): SDA=5, SCK=18, MOSI=23, MISO=19, RST=21, 3.3V, GND
-- R307 (UART2): TXD->GPIO16, RXD->GPIO17, TOUCH->GPIO4 (opcional)
-- Relé SRD-05VDC: IN=GPIO14, VCC=5V, GND (Activa en LOW)
-- LED RGB cátodo común: R=GPIO27, G=GPIO26, B=GPIO25 (PWM, 220-330Ω cada uno)
-- Chapa 12V: Fuente externa 12V >=2A + diodo flyback. Relé conmuta el positivo al NO (Normalmente Abierto).
+- **`access-webhook`**: autentica `X-API-Key` (SHA-256 vs `devices.api_key_hash`,
+  exigiendo `estado = ACTIVO`), deduce el `device_id`, resuelve la credencial
+  RFID y la de huella en `credentials`, decide y llama a la RPC
+  `record_access_event` (evento + asistencia en una transacción). Responde
+  `{ autorizado, motivo, nombre }`. El backend es la autoridad: un `DENEGADO`
+  local del ESP32 nunca se convierte en permitido.
+- **`device-sync`**: heartbeat cada 3 s. Actualiza telemetría del dispositivo y
+  llama a la RPC `sync_device_commands`, que cierra/reporta comandos y reserva
+  el siguiente `PENDIENTE` como `EN_CURSO`. Responde `{ server_time, command }`.
+- **Comandos**: el panel inserta en `device_commands` (`PENDIENTE`) con un slot
+  reservado por `reserve_fingerprint_slot`; el ESP32 los ejecuta y reporta cada
+  paso por el mismo heartbeat. Al completar `ENROLL_USUARIO` la RPC inserta
+  RFID + HUELLA de forma atómica; `DELETE_HUELLA` desactiva la huella.
+- **Asistencia**: solo eventos `PERMITIDO`. Primera marca del día = entrada; la
+  siguiente con ≥ 2 minutos = salida; una sola salida por día. Zona horaria
+  `America/La_Paz` (el ESP32 envía UTC).
 
-## Lógica de Operación (ESP32)
-1. Reposo: LED Rojo.
-2. Acercan tarjeta RFID: Lee UID.
-3. Validación: LED Amarillo, pide huella dactilar en R307 (espera máx 10 seg).
-4. Acceso Concedido: LED Verde, activa Relé 3 segundos, envía JSON a Supabase.
-5. Acceso Denegado: LED Rojo intermitente, envía JSON con resultado DENEGADO.
+## Reglas de datos no obvias
+- Idempotencia por `access_events.event_uuid`; el ESP32 reenvía el mismo UUID
+  desde su cola offline. Un duplicado devuelve el resultado ya almacenado.
+- Un solo comando activo por dispositivo (índice parcial UNIQUE
+  `device_commands_one_active_per_device`).
+- En producción la columna de tipo de credencial puede llamarse
+  `credential_type` en lugar de `credential_tipo`. La migración
+  `20261120042818_auto_advance_occupied_fingerprint_slots.sql` parchea la
+  función en runtime a propósito; no "normalizar" ese SQL.
+- `record_access_event` tuvo una sobrecarga de 9 argumentos eliminada
+  deliberadamente para evitar ambigüedad en PostgREST. No reintroducirla.
+- RLS: lectura para `authenticated`, escrituras sensibles vía `service_role`.
+  `SUPABASE_SERVICE_ROLE_KEY` solo en Server Actions/Route Handlers
+  (`src/lib/supabase/admin.ts`), nunca en componentes cliente.
 
-## Modelo de datos (PostgreSQL / Supabase)
-- users: id uuid PK, nombre, documento unique, rol enum(DOCENTE,ESTUDIANTE,ADMIN), estado enum(ACTIVO,INACTIVO), created_at, updated_at
-- devices: id uuid PK, mac unique, nombre, ubicacion, api_key_hash text, estado enum(ACTIVO,INACTIVO,MANTENIMIENTO), created_at, updated_at
-- credentials: id uuid PK, user_id FK, device_id FK, tipo enum(RFID,HUELLA), rfid_uid text null, fingerprint_template_id int null, activo bool, created_at, updated_at
-  - UNIQUE (device_id, rfid_uid)
-  - UNIQUE (device_id, fingerprint_template_id)
-- access_events: id uuid PK, event_uuid text UNIQUE (idempotencia), device_id FK, user_id FK null, rfid_uid null, fingerprint_template_id null, resultado enum(PERMITIDO,DENEGADO), motivo text null, occurred_at timestamptz, received_at timestamptz default now()
-- attendance: id uuid PK, user_id FK, device_id FK, access_event_id FK UNIQUE, fecha date, hora_entrada time, hora_salida time null, created_at, updated_at
+## Despliegue / gotchas
+- `access-webhook` necesita **"Enforce JWT Verification" desactivado**.
+- `device-sync` depende de `sync_device_commands`; si la migración no está
+  aplicada responde `500 migration_not_applied` y el enrolamiento real no
+  funciona (el panel solo simula el progreso).
+- Orden de migraciones por nombre de archivo; no reordenar ni renombrar.
+- Slots de huella: rango 1–999. El slot ocupado localmente se reporta como
+  `FALLIDO / SLOT_OCUPADO_LOCAL` y el panel reintenta con otro.
+- `.env.local` está ignorado por Git (`.env.*`): nunca commitear claves.
 
-## Contrato del evento (ESP32 -> Edge Function)
-POST https://fotujrqdappkspsygngt.supabase.co/functions/v1/access-webhook
-Headers: 
-  - Content-Type: application/json
-  - X-API-Key: <device_key_en_texto_plano> (Ej: "test")
+## ESP32 (`firmware/cerradura_biometrica/cerradura_biometrica.ino`)
+Pinout fijo: RC522 `SDA=5 SCK=18 MOSI=23 MISO=19 RST=21` (¡solo 3.3 V!);
+R307 `TX→16 RX→17` a 57600 (5 V); relé `14` (activo LOW); LED RGB `R=27 G=26 B=25`.
+- Un solo `.ino`, Arduino IDE estándar. Máquina de estados sin `delay()`;
+  watchdog de 30 s.
+- **NTP obligatorio**: sin hora válida no lee tarjeta, no hace heartbeat y no
+  encola eventos.
+- Config en NVS (SSID, contraseña, API key, URLs). Si falta, levanta el portal
+  cautivo `Cerradura-XXXX` en `192.168.4.1`; no hay URLs hardcodeadas.
+- `WiFiClientSecure::setInsecure()` es deuda técnica conocida (producción:
+  `setCACert`).
+- Cola offline en LittleFS `/pending` (un JSON por evento, máx. 100, 2 envíos
+  cada 10 s). HTTP 400/422 descarta; red/401/403/404/429/5xx conserva.
+- Los comandos remotos solo arrancan en `ST_REPOSO`, sin tarjeta pendiente de
+  retirar y sin reporte anterior pendiente.
 
-Body:
-{
-  "event_uuid": "uuid-v4", 
-  "rfid_uid": "A1B2C3D4",
-  "fingerprint_template_id": 12,
-  "occurred_at": "2026-11-06T08:15:30Z",
-  "resultado": "PERMITIDO",
-  "motivo": null
-}
-*Nota: El `device_id` NO se envía desde el ESP32. La Edge Function lo deduce a partir del `X-API-Key`.*
-
-Respuesta esperada: 200 OK (también si event_uuid duplicado).
-
-## Reglas de trabajo
-- Responder en español.
-- No generar código fuera del alcance de la tarea pedida.
-- Preferir soluciones mínimas y funcionales (Arduino IDE estándar).
-- En el ESP32, usar HTTPS con NTP (sincronización de hora) para evitar errores -1 de conexión.
-
-## Esquema de conecciones
-
-Componente	Pin del Componente	Pin del ESP32	Notas
-RC522 (RFID)	SDA / SS	GPIO 5	
-SCK	GPIO 18	
-MOSI	GPIO 23	
-MISO	GPIO 19	
-RST	GPIO 21	
-3.3V	3.3V	⚠️ ¡Solo 3.3V, 5V lo quema!
-GND	GND	
-R307 (Huella)	TXD	GPIO 16 (RX2)	
-RXD	GPIO 17 (TX2)	
-VCC	5V (VIN)	Mejor 5V para el LED óptico
-GND	GND	
-Relé	IN	GPIO 14
-VCC	5V (VIN)	
-GND	GND	
-LED RGB	Rojo (R)	GPIO 27	Con resistencia 220Ω a GND
-Verde (G)	GPIO 26	Con resistencia 220Ω a GND
-Azul (B)	GPIO 25	Con resistencia 220Ω a GND
-Cátodo (más largo)	GND
+## Referencias que sí valen
+- `firmware/cerradura_biometrica/README.md`: contratos, estados, OTA, cola.
+- `apps/frontend/README.md`: variables, migraciones, rutas y reglas del panel.
+- `supabase/functions/device-sync/README.md`: contrato completo de sincronización.
+- `CHANGELOG.md`: última verificación real contra Supabase/Vercel.
