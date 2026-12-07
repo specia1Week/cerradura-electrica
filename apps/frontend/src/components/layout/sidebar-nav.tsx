@@ -8,6 +8,7 @@ import {
   Fingerprint,
   History,
   LayoutDashboard,
+  ListChecks,
   Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -16,6 +17,7 @@ const items = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/usuarios', label: 'Usuarios', icon: Users },
   { href: '/dispositivos', label: 'Dispositivos', icon: Cpu },
+  { href: '/enrolamientos', label: 'Enrolamientos', icon: ListChecks },
   { href: '/eventos', label: 'Eventos', icon: History },
   { href: '/asistencia', label: 'Asistencia', icon: CalendarCheck2 },
 ];

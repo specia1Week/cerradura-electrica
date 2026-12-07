@@ -288,6 +288,7 @@ export async function cancelEnrollment(
   }
   revalidatePath('/usuarios');
   revalidatePath('/dispositivos');
+  revalidatePath('/enrolamientos');
 
   return { ok: true, message: 'Registro cancelado.' };
 }
