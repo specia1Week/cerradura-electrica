@@ -228,6 +228,7 @@ export function EnrollmentProgress({
   const isExpired = effectiveEstado === 'EXPIRADO';
   const isCancelled = effectiveEstado === 'CANCELADO';
   const isRunning = isActive(effectiveEstado) && !expiredByTime;
+  const isDuplicateCard = command.paso === 'TARJETA_YA_REGISTRADA';
   const failureDetail = detailText(command.detalle);
 
   useEffect(() => {
@@ -392,9 +393,13 @@ export function EnrollmentProgress({
           {isFailed && !findingNextSlot && (
             <Alert variant="destructive" className="mt-4">
               <XCircle className="h-4 w-4" />
-              <AlertTitle>No se pudo completar el registro</AlertTitle>
+              <AlertTitle>
+                {isDuplicateCard
+                  ? 'Tarjeta ya registrada'
+                  : 'No se pudo completar el registro'}
+              </AlertTitle>
               <AlertDescription>
-                {command.paso === 'TARJETA_YA_REGISTRADA'
+                {isDuplicateCard
                   ? 'Esta tarjeta ya está registrada. Iniciá un nuevo registro con otra tarjeta.'
                   : failureDetail ??
                   'El dispositivo informó un fallo. Revisá el sensor y volvé a intentarlo.'}
@@ -480,8 +485,8 @@ export function EnrollmentProgress({
                             : 'text-muted-foreground',
                       )}
                     >
-                      {command.paso === 'TARJETA_YA_REGISTRADA' && isRunning
-                        ? 'Tarjeta ya registrada; acercá otra'
+                      {isDuplicateCard
+                        ? 'Tarjeta ya registrada'
                         : command.paso === 'TARJETA_LEIDA' && isRunning
                         ? 'Verificando UID de la tarjeta'
                         : index === 0 && active && command.estado === 'EN_CURSO'
@@ -489,8 +494,8 @@ export function EnrollmentProgress({
                         : step.title}
                     </p>
                     <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                      {command.paso === 'TARJETA_YA_REGISTRADA' && isRunning
-                        ? 'Retirá la tarjeta rechazada y acercá otra. El enrolamiento seguirá con una tarjeta libre.'
+                      {isDuplicateCard
+                        ? 'Esta tarjeta no se puede usar en este registro. Iniciá uno nuevo con otra tarjeta.'
                         : command.paso === 'TARJETA_LEIDA' && isRunning
                         ? 'El servidor comprueba si ya está registrada antes de pedir la huella.'
                         : index === 0 && active && command.estado === 'EN_CURSO'
