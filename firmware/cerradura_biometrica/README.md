@@ -261,6 +261,10 @@ Antes de capturar, se comprueba que el slot no tenga ya una plantilla local
 `SLOT_OCUPADO_LOCAL`. También se respeta `expires_at`; si vence, se reporta
 `EXPIRADO`.
 
+El guardado final (`storeModel`) tiene además un límite propio de 5 minutos,
+contado desde que se crea el modelo. Si se supera, el firmware reporta
+`FALLIDO / TIMEOUT_GUARDAR_HUELLA`; el plazo general del enrolamiento no cambia.
+
 La RPC comprueba `rfid_uid_ya_registrado` al recibir `TARJETA_LEIDA`; la
 restricción única vuelve a proteger el INSERT final ante enrolamientos
 concurrentes. Si el backend responde `409 fingerprint_slot_ya_registrado` al

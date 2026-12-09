@@ -70,9 +70,10 @@ constexpr uint8_t PIN_LED_B = 25;
 // ---------------------------------------------------------------------------
 // Constantes de tiempo y version
 // ---------------------------------------------------------------------------
-constexpr char FW_VERSION[] = "1.0.0";
+constexpr char FW_VERSION[] = "1.0.1";
 
 constexpr uint32_t MS_ESPERA_HUELLA   = 10000;  // 10 s máximo para huella
+constexpr uint32_t MS_TIMEOUT_GUARDAR_HUELLA = 5UL * 60UL * 1000UL;
 constexpr uint32_t MS_TIMEOUT_HTTP    = 4000;   // 4 s para access-webhook
 constexpr uint32_t MS_TIMEOUT_SYNC    = 4000;   // 4 s para device-sync
 constexpr uint32_t MS_RELE_ACTIVO     = 3000;   // 3 s de apertura
@@ -138,6 +139,8 @@ struct ComandoRemoto {
   time_t expiraEn = 0;
   unsigned long recibidoMs = 0;
   EstadoComando estado = CMD_NINGUNO;
+  unsigned long guardarInicioMs = 0;
+  bool guardarCronometroActivo = false;
   String uid;
   unsigned long ultimoPoll = 0;
   bool slotVerificado = false;
@@ -1884,8 +1887,10 @@ void loopComando() {
       uint8_t p = finger.createModel();
       if (p == FINGERPRINT_OK) {
         prepararReporte("EN_CURSO", "MODELO_CREADO", "");
-        enviarHeartbeat();
         comando.estado = CMD_GUARDAR;
+        comando.guardarInicioMs = millis();
+        comando.guardarCronometroActivo = true;
+        enviarHeartbeat();
         Serial.println("[CMD] Modelo creado. Guardando en slot...");
       } else if (p == FINGERPRINT_ENROLLMISMATCH) {
         finalizarComando("FALLIDO", "HUELLAS_NO_COINCIDEN",
@@ -1898,6 +1903,13 @@ void loopComando() {
     }
 
     case CMD_GUARDAR: {
+      if (comando.guardarCronometroActivo &&
+          millis() - comando.guardarInicioMs >= MS_TIMEOUT_GUARDAR_HUELLA) {
+        finalizarComando("FALLIDO", "TIMEOUT_GUARDAR_HUELLA",
+                         "GUARDADO_SUPERO_5_MINUTOS");
+        break;
+      }
+
       uint8_t p = finger.storeModel(comando.slot);
       if (p == FINGERPRINT_OK) {
         finalizarComando("COMPLETADO", "HUELLA_GUARDADA", "OK");
